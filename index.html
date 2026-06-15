@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>卫星星座三维沙盘</title>
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0a0a14; color: #e8e8f0; }
+      #app { position: relative; width: 100vw; height: 100vh; }
+      #canvas-container { position: absolute; top: 0; left: 0; width: 100%; height: 70%; }
+      #dashboard { position: absolute; bottom: 0; left: 0; width: 100%; height: 30%; background: rgba(15, 15, 30, 0.95); border-top: 1px solid #2a2a50; display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 1px; background-color: #2a2a50; }
+      .panel { background: rgba(15, 15, 30, 0.95); padding: 12px 16px; overflow-y: auto; }
+      .panel h3 { margin: 0 0 10px 0; font-size: 13px; color: #6cf; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; border-bottom: 1px solid #2a2a50; padding-bottom: 6px; }
+      .stat-row { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; font-size: 13px; }
+      .stat-label { color: #9090b0; }
+      .stat-value { color: #fff; font-weight: 600; font-family: "SF Mono", Consolas, monospace; }
+      .stat-value.highlight { color: #4f8; }
+      .stat-value.warn { color: #fa4; }
+      .stat-value.danger { color: #f55; }
+      .control-group { margin: 10px 0; }
+      .control-group label { display: block; font-size: 11px; color: #9090b0; margin-bottom: 4px; }
+      .control-group input, .control-group select { width: 100%; background: #1a1a30; border: 1px solid #3a3a60; color: #e8e8f0; padding: 4px 8px; border-radius: 3px; font-size: 12px; box-sizing: border-box; }
+      .control-group input:focus, .control-group select:focus { outline: none; border-color: #6cf; }
+      .btn-row { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+      .btn { flex: 1; min-width: 60px; background: #2a2a50; color: #e8e8f0; border: 1px solid #3a3a60; padding: 5px 10px; border-radius: 3px; cursor: pointer; font-size: 12px; transition: all 0.15s; }
+      .btn:hover { background: #3a3a70; }
+      .btn.active { background: #4a60a0; border-color: #6cf; color: #fff; }
+      .btn.danger { background: #5a2a2a; border-color: #a04040; }
+      .toggle-row { display: flex; align-items: center; justify-content: space-between; margin: 5px 0; font-size: 12px; }
+      .toggle { position: relative; width: 34px; height: 18px; background: #2a2a50; border-radius: 9px; cursor: pointer; transition: 0.2s; }
+      .toggle.on { background: #4a8060; }
+      .toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: #e8e8f0; border-radius: 50%; transition: 0.2s; }
+      .toggle.on::after { left: 18px; }
+      .gs-list { max-height: 120px; overflow-y: auto; }
+      .gs-item { padding: 6px 8px; background: #1a1a30; border-radius: 3px; margin: 4px 0; cursor: pointer; border: 1px solid transparent; font-size: 12px; }
+      .gs-item:hover { border-color: #3a3a60; }
+      .gs-item.selected { border-color: #6cf; background: #1a2a40; }
+      .route-display { font-size: 11px; color: #9090b0; font-family: "SF Mono", Consolas, monospace; word-break: break-all; margin-top: 6px; }
+      .route-display .hop { color: #6cf; }
+      ::-webkit-scrollbar { width: 6px; }
+      ::-webkit-scrollbar-track { background: #1a1a30; }
+      ::-webkit-scrollbar-thumb { background: #3a3a60; border-radius: 3px; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-container"></div>
+      <div id="dashboard">
+        <div class="panel">
+          <h3>星座参数</h3>
+          <div class="control-group">
+            <label>轨道面数量 (Np)</label>
+            <input type="number" id="numPlanes" value="6" min="1" max="50" step="1" />
+          </div>
+          <div class="control-group">
+            <label>每面卫星数 (Ns)</label>
+            <input type="number" id="satsPerPlane" value="12" min="1" max="100" step="1" />
+          </div>
+          <div class="control-group">
+            <label>轨道高度 (km)</label>
+            <input type="number" id="altitude" value="550" min="160" max="35786" step="10" />
+          </div>
+          <div class="control-group">
+            <label>轨道倾角 (°)</label>
+            <input type="number" id="inclination" value="53" min="0" max="180" step="1" />
+          </div>
+          <div class="control-group">
+            <label>最小仰角 (°)</label>
+            <input type="number" id="minElevation" value="10" min="0" max="90" step="1" />
+          </div>
+          <div class="btn-row">
+            <button class="btn" id="rebuildConstellation">重建星座</button>
+          </div>
+          <h3 style="margin-top:16px">时间控制</h3>
+          <div class="btn-row">
+            <button class="btn" id="speed-pause">暂停</button>
+            <button class="btn active" id="speed-1x">1x</button>
+            <button class="btn" id="speed-60x">60x</button>
+            <button class="btn" id="speed-600x">600x</button>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">仿真时间</span>
+            <span class="stat-value" id="simTime">T+00:00:00</span>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>在轨状态</h3>
+          <div class="stat-row">
+            <span class="stat-label">在轨卫星总数</span>
+            <span class="stat-value highlight" id="totalSats">72</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">瞬时全球覆盖率</span>
+            <span class="stat-value highlight" id="coverageRate">0.00%</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">平均覆盖重数</span>
+            <span class="stat-value" id="avgCoverage">0.0x</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">最大覆盖重数</span>
+            <span class="stat-value" id="maxCoverage">0x</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">覆盖区域点数</span>
+            <span class="stat-value" id="coveredPoints">0</span>
+          </div>
+          <h3 style="margin-top:16px">接近告警</h3>
+          <div class="stat-row">
+            <span class="stat-label">接近阈值 (km)</span>
+            <span class="stat-value" id="proxThreshold">50</span>
+          </div>
+          <div class="control-group">
+            <input type="range" id="proxSlider" min="10" max="200" step="5" value="50" />
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">接近卫星对</span>
+            <span class="stat-value danger" id="proxPairs">0</span>
+          </div>
+          <h3 style="margin-top:16px">图层开关</h3>
+          <div class="toggle-row"><span>显示轨道线</span><div class="toggle on" data-toggle="orbits"></div></div>
+          <div class="toggle-row"><span>显示星下点</span><div class="toggle on" data-toggle="subpoints"></div></div>
+          <div class="toggle-row"><span>显示覆盖足迹</span><div class="toggle on" data-toggle="footprints"></div></div>
+          <div class="toggle-row"><span>显示星间链路</span><div class="toggle on" data-toggle="links"></div></div>
+        </div>
+        <div class="panel">
+          <h3>地面站</h3>
+          <div class="control-group">
+            <label>站名</label>
+            <input type="text" id="gsName" placeholder="例如: 北京站" />
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            <div class="control-group">
+              <label>纬度 (°)</label>
+              <input type="number" id="gsLat" value="39.9" step="0.1" />
+            </div>
+            <div class="control-group">
+              <label>经度 (°)</label>
+              <input type="number" id="gsLon" value="116.4" step="0.1" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn" id="addGroundStation">添加地面站</button>
+          </div>
+          <h3 style="margin-top:12px">地面站列表</h3>
+          <div class="gs-list" id="groundStationList"></div>
+          <h3 style="margin-top:12px">选中地面站</h3>
+          <div class="stat-row">
+            <span class="stat-label">站名</span>
+            <span class="stat-value" id="selGsName">-</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">下一次过境</span>
+            <span class="stat-value warn" id="nextPass">-</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">过境时长</span>
+            <span class="stat-value" id="passDuration">-</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">最大仰角</span>
+            <span class="stat-value" id="maxElev">-</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">当前可见卫星</span>
+            <span class="stat-value highlight" id="visibleSats">0</span>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>星间组网</h3>
+          <div class="stat-row">
+            <span class="stat-label">星间链路阈值 (km)</span>
+            <span class="stat-value" id="linkThreshold">4000</span>
+          </div>
+          <div class="control-group">
+            <input type="range" id="linkSlider" min="500" max="15000" step="100" value="4000" />
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">当前链路条数</span>
+            <span class="stat-value highlight" id="linkCount">0</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">网络连通分量</span>
+            <span class="stat-value" id="ccCount">0</span>
+          </div>
+          <h3 style="margin-top:16px">路径查询</h3>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            <div class="control-group">
+              <label>起点卫星 ID</label>
+              <input type="number" id="routeFrom" value="0" min="0" />
+            </div>
+            <div class="control-group">
+              <label>终点卫星 ID</label>
+              <input type="number" id="routeTo" value="36" min="0" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn" id="findRoute">查询路径</button>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">最短跳数</span>
+            <span class="stat-value highlight" id="hopCount">-</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">路径长度</span>
+            <span class="stat-value" id="pathDist">-</span>
+          </div>
+          <div class="route-display" id="routeDisplay">请输入起点和终点卫星ID查询路径</div>
+          <h3 style="margin-top:16px">操作提示</h3>
+          <div style="font-size:11px;color:#707090;line-height:1.6">
+            • 左键拖动旋转视角<br/>
+            • 右键拖动平移视角<br/>
+            • 滚轮缩放视图<br/>
+            • 点击地面站选中<br/>
+            • 调整参数后点击"重建星座"
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
